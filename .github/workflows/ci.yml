@@ -14,10 +14,16 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.22'
-      - name: Resolve internal dinilmusick dependencies
+      - name: Wire sibling dinilmusick Go modules
         run: |
-          for m in $(awk '/github\.com\/dinilmusick\// && !/^module / {print $1}' go.mod); do
-            go get "${m}@main"
+          mkdir -p ../.deps
+          SELF_MOD=$(awk '/^module /{print $2}' go.mod)
+          for repo in GutGO KrnlGO FrnlGO KloksGO FloksGO; do
+            MOD="github.com/dinilmusick/$repo"
+            if [ "$MOD" != "$SELF_MOD" ]; then
+              git clone --depth=1 "https://github.com/dinilmusick/$repo.git" "../.deps/$repo"
+              go mod edit -replace "$MOD=../.deps/$repo"
+            fi
           done
           go mod tidy
       - run: go vet ./...
