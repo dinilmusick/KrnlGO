@@ -1,45 +1,53 @@
 package krnlgo
 
-import (
-	"context"
-	"fmt"
-	"sync"
+import "sync"
 
-	gutgo "github.com/dinilmusick/GutGO"
-)
-
-// Handler executes a semantic backend service.
-type Handler func(ctx context.Context, payload map[string]any) (any, error)
-
-// KernelRegistry stores and invokes semantic backend services.
-type KernelRegistry struct {
+type ServiceRuntime struct {
 	mu       sync.RWMutex
-	services map[string]Handler
+	services map[string]map[string]any
+	state    map[string]any
+	events   []string
 }
 
-// NewKernelRegistry creates an initialized KernelRegistry.
-func NewKernelRegistry() *KernelRegistry {
-	return &KernelRegistry{services: make(map[string]Handler)}
+func NewServiceRuntime() *ServiceRuntime {
+	return &ServiceRuntime{
+		services: map[string]map[string]any{},
+		state:    map[string]any{},
+		events:   []string{},
+	}
 }
 
-// Register binds a named handler.
-func (r *KernelRegistry) Register(name string, h Handler) {
+func (r *ServiceRuntime) Register(name string, meta map[string]any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.services[name] = h
+	r.services[name] = meta
+	r.events = append(r.events, "register:"+name)
 }
 
-// Execute invokes a registered service and returns a GutGO Result.
-func (r *KernelRegistry) Execute(ctx context.Context, name string, payload map[string]any) gutgo.Result[any] {
+func (r *ServiceRuntime) Resolve(name string) (map[string]any, bool) {
 	r.mu.RLock()
-	h, ok := r.services[name]
-	r.mu.RUnlock()
-	if !ok {
-		return gutgo.Failure[any](fmt.Sprintf("service %q not registered", name))
-	}
-	res, err := h(ctx, payload)
-	if err != nil {
-		return gutgo.Failure[any](err.Error())
-	}
-	return gutgo.Success(res)
+	defer r.mu.RUnlock()
+	m, ok := r.services[name]
+	return m, ok
+}
+
+func (r *ServiceRuntime) SetState(k string, v any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.state[k] = v
+}
+
+func (r *ServiceRuntime) GetState(k string) (any, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	v, ok := r.state[k]
+	return v, ok
+}
+
+func (r *ServiceRuntime) Events() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]string, len(r.events))
+	copy(out, r.events)
+	return out
 }
